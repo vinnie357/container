@@ -57,6 +57,16 @@ public struct ClusterCreate: AsyncParsableCommand {
     @Option(help: "Node image reference")
     var nodeImage: String = ClusterHelper.nodeImage
 
+    @Option(
+        name: .long,
+        help: .init("Set a custom kernel path for every cluster node", valueName: "path"),
+        completion: .file(),
+        transform: { str in
+            URL(fileURLWithPath: str, relativeTo: .currentDirectory()).absoluteURL.path(percentEncoded: false)
+        }
+    )
+    var kernel: String?
+
     @Option(name: .long, help: "Optional path to a CNI manifest to apply, or \"NONE\" to skip installing a CNI.")
     var cni: String?
 
@@ -133,40 +143,7 @@ public struct ClusterCreate: AsyncParsableCommand {
         defer { progress.finish() }
         progress.start()
 
-        let controlPlane = try LinuxNodeProvisioner(
-            name: name,
-            clusterName: name,
-            roles: workerCount == 0 ? [StandardRoles.controlPlane, StandardRoles.worker] : [StandardRoles.controlPlane],
-            nodeImage: nodeImage,
-            cpus: resourceFlags.cpus,
-            memory: resourceFlags.memory,
-            registryScheme: registryFlags.scheme,
-            maxConcurrentDownloads: imageFetchFlags.maxConcurrentDownloads,
-            remove: remove,
-            containerSystemConfig: containerSystemConfig,
-            fqdn: fqdn,
-            sharedImageStore: sharedImageStore
-        )
-        // Workers are numbered across groups.
-        var workerNodes: [LinuxNodeProvisioner] = []
-        for group in workers {
-            for _ in 0..<group.count {
-                workerNodes.append(
-                    try LinuxNodeProvisioner(
-                        name: ClusterHelper.workerName(cluster: name, index: workerNodes.count + 1),
-                        clusterName: name,
-                        roles: [StandardRoles.worker],
-                        nodeImage: nodeImage,
-                        cpus: group.cpus,
-                        memory: group.memory,
-                        registryScheme: registryFlags.scheme,
-                        maxConcurrentDownloads: imageFetchFlags.maxConcurrentDownloads,
-                        remove: remove,
-                        containerSystemConfig: containerSystemConfig,
-                        sharedImageStore: sharedImageStore
-                    ))
-            }
-        }
+        let (controlPlane, workerNodes) = try makeNodeProvisioners(containerSystemConfig: containerSystemConfig, fqdn: fqdn)
 
         let clusterBootstrapper = ClusterBootstrapper(
             name: name,
@@ -192,5 +169,49 @@ public struct ClusterCreate: AsyncParsableCommand {
 
         progress.finish()
         print(name)
+    }
+
+    func makeNodeProvisioners(
+        containerSystemConfig: ContainerSystemConfig, fqdn: String?
+    ) throws -> (controlPlane: LinuxNodeProvisioner, workers: [LinuxNodeProvisioner]) {
+        let workerCount = workers.reduce(0) { $0 + Int($1.count) }
+        let controlPlane = try LinuxNodeProvisioner(
+            name: name,
+            clusterName: name,
+            roles: workerCount == 0 ? [StandardRoles.controlPlane, StandardRoles.worker] : [StandardRoles.controlPlane],
+            nodeImage: nodeImage,
+            kernel: kernel,
+            cpus: resourceFlags.cpus,
+            memory: resourceFlags.memory,
+            registryScheme: registryFlags.scheme,
+            maxConcurrentDownloads: imageFetchFlags.maxConcurrentDownloads,
+            remove: remove,
+            containerSystemConfig: containerSystemConfig,
+            fqdn: fqdn,
+            sharedImageStore: sharedImageStore
+        )
+        // Workers are numbered across groups.
+        var workerNodes: [LinuxNodeProvisioner] = []
+        for group in workers {
+            for _ in 0..<group.count {
+                workerNodes.append(
+                    try LinuxNodeProvisioner(
+                        name: ClusterHelper.workerName(cluster: name, index: workerNodes.count + 1),
+                        clusterName: name,
+                        roles: [StandardRoles.worker],
+                        nodeImage: nodeImage,
+                        kernel: kernel,
+                        cpus: group.cpus,
+                        memory: group.memory,
+                        registryScheme: registryFlags.scheme,
+                        maxConcurrentDownloads: imageFetchFlags.maxConcurrentDownloads,
+                        remove: remove,
+                        containerSystemConfig: containerSystemConfig,
+                        sharedImageStore: sharedImageStore
+                    ))
+            }
+        }
+
+        return (controlPlane, workerNodes)
     }
 }

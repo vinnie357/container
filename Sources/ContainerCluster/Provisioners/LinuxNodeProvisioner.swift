@@ -30,6 +30,7 @@ public struct LinuxNodeProvisioner: NodeProvisioner {
 
     private let clusterName: String
     private let nodeImage: String?
+    private let kernel: String?
     private let cpus: Int64?
     private let memory: String?
     private let registryScheme: String
@@ -48,6 +49,7 @@ public struct LinuxNodeProvisioner: NodeProvisioner {
         clusterName: String,
         roles: [String] = [StandardRoles.controlPlane],
         nodeImage: String? = nil,
+        kernel: String? = nil,
         cpus: Int64? = nil,
         memory: String? = nil,
         registryScheme: String = "https",
@@ -71,6 +73,7 @@ public struct LinuxNodeProvisioner: NodeProvisioner {
         self.clusterName = clusterName
         self.roles = roles
         self.nodeImage = nodeImage
+        self.kernel = kernel
         self.cpus = cpus
         self.memory = memory
         self.registryScheme = registryScheme
@@ -103,42 +106,7 @@ public struct LinuxNodeProvisioner: NodeProvisioner {
         if isControlPlane && fqdn == nil { flock(portLock, LOCK_EX) }
         let publishPorts = isControlPlane && fqdn == nil ? [try await ClusterHelper.clusterPort()] : []
 
-        let management = Flags.Management(
-            arch: Arch.hostArchitecture().rawValue,
-            capAdd: ["ALL"],
-            capDrop: [],
-            cidfile: "",
-            detach: true,
-            dns: .init(domain: nil, nameservers: [], options: [], searchDomains: []),
-            dnsDisabled: false,
-            entrypoint: "/bin/sh",
-            initImage: nil,
-            kernel: nil,
-            kernelArgs: [],
-            labels: [
-                "\(ResourceLabelKeys.plugin)=\(ClusterHelper.pluginName)",
-                "\(ResourceLabelKeys.role)=\(roles.joined(separator: ","))",
-            ],
-            maskedPaths: [],
-            mounts: [],
-            name: name,
-            networks: [],
-            os: "linux",
-            platform: nil,
-            publishPorts: publishPorts,
-            publishSockets: [],
-            readOnly: false,
-            readonlyPaths: [],
-            remove: remove,
-            rosetta: true,
-            runtime: nil,
-            ssh: false,
-            shmSize: nil,
-            tmpFs: [],
-            useInit: false,
-            virtualization: false,
-            volumes: volumes
-        )
+        let management = managementFlags(publishPorts: publishPorts, volumes: volumes)
 
         let updatedResource = ClusterHelper.defaultedResourceFlags(Flags.Resource(cpus: cpus, memory: memory))
         let processFlags = Flags.Process(
@@ -194,6 +162,45 @@ public struct LinuxNodeProvisioner: NodeProvisioner {
             try? await client.delete(id: name)
             throw error
         }
+    }
+
+    func managementFlags(publishPorts: [String], volumes: [String]) -> Flags.Management {
+        Flags.Management(
+            arch: Arch.hostArchitecture().rawValue,
+            capAdd: ["ALL"],
+            capDrop: [],
+            cidfile: "",
+            detach: true,
+            dns: .init(domain: nil, nameservers: [], options: [], searchDomains: []),
+            dnsDisabled: false,
+            entrypoint: "/bin/sh",
+            initImage: nil,
+            kernel: kernel,
+            kernelArgs: [],
+            labels: [
+                "\(ResourceLabelKeys.plugin)=\(ClusterHelper.pluginName)",
+                "\(ResourceLabelKeys.role)=\(roles.joined(separator: ","))",
+            ],
+            maskedPaths: [],
+            mounts: [],
+            name: name,
+            networks: [],
+            os: "linux",
+            platform: nil,
+            publishPorts: publishPorts,
+            publishSockets: [],
+            readOnly: false,
+            readonlyPaths: [],
+            remove: remove,
+            rosetta: true,
+            runtime: nil,
+            ssh: false,
+            shmSize: nil,
+            tmpFs: [],
+            useInit: false,
+            virtualization: false,
+            volumes: volumes
+        )
     }
 
     public func address(log: Logger) async throws -> String {
