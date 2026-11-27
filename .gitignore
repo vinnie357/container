@@ -3,6 +3,7 @@ bin
 libexec
 .build
 .local
+.worktrees/
 xcuserdata/
 DerivedData/
 Packages/

@@ -1,0 +1,14 @@
+[tasks."experiment:build"]
+description = "Build the local cluster executable without installation"
+dir = "{{ config_root }}"
+run = "nu scripts/cluster-experiment.nu build"
+
+[tasks."experiment:test"]
+description = "Run cluster plugin unit tests without runtime integration"
+dir = "{{ config_root }}"
+run = "nu scripts/cluster-experiment.nu test"
+
+[tasks.ci]
+description = "Validate the isolated cluster kernel experiment"
+dir = "{{ config_root }}"
+run = ["mise run experiment:build", "mise run experiment:test"]
